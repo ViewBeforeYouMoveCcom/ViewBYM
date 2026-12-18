@@ -3,7 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import VR360Player from "@/components/VR360Player";
 import VRPlayerOverlay, { type VRPlayerOverlayHandle } from "@/components/VRPlayerOverlay";
+import OpenInAppBanner, { isAndroid } from "@/components/OpenInAppBanner";
 import { Card, CardContent } from "@/components/ui/card";
+
+const SLOW_LOAD_MS = 12_000;
+
+function isWebGLMissing() {
+  const gl =
+    document.createElement("canvas").getContext("webgl2") ||
+    document.createElement("canvas").getContext("webgl");
+  return !gl;
+}
 
 interface Props {
   propertyId: string;
@@ -20,7 +30,10 @@ export default function VRTourPanel({ propertyId, vrEnabled, videoUrl, hasGaller
   const [fetchError, setFetchError] = useState(false);
   const [vrOverlayOpen, setVrOverlayOpen] = useState(false);
   const [vrFailed, setVrFailed] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [webglMissing] = useState(() => isAndroid() && isWebGLMissing());
   const overlayControlRef = useRef<VRPlayerOverlayHandle>(null);
+  const playerBoxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!vrEnabled) return;
@@ -44,6 +57,26 @@ export default function VRTourPanel({ propertyId, vrEnabled, videoUrl, hasGaller
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  // Android only: offer the app if the tour hasn't loaded after 12 seconds, and
+  // withdraw the offer if it then does. This reads the player's <video> directly
+  // because the inline player sends no message when it loads successfully.
+  useEffect(() => {
+    if (!vrEnabled || fetchError || vrFailed || vrOverlayOpen || !isAndroid()) return;
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      const video = playerBoxRef.current
+        ?.querySelector("iframe")
+        ?.contentDocument?.getElementById("v360") as HTMLVideoElement | null | undefined;
+      if (video && video.readyState >= 2) {
+        setSlow(false);
+        clearInterval(timer);
+      } else if (Date.now() - startedAt >= SLOW_LOAD_MS) {
+        setSlow(true);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [vrEnabled, fetchError, vrFailed, vrOverlayOpen]);
+
   if (!vrEnabled) {
     return (
       <Card className="rounded-xl border border-[#E5E7EB]">
@@ -62,7 +95,7 @@ export default function VRTourPanel({ propertyId, vrEnabled, videoUrl, hasGaller
   return (
     <Card className="rounded-xl border border-[#E5E7EB]">
       <CardContent className="space-y-4 p-5">
-        <div className="overflow-hidden rounded-xl border border-[#E5E7EB]">
+        <div ref={playerBoxRef} className="overflow-hidden rounded-xl border border-[#E5E7EB]">
           {loading ? (
             <div className="flex h-[420px] items-center justify-center bg-gray-950 md:h-[540px]">
               <div className="flex flex-col items-center gap-3">
@@ -132,6 +165,11 @@ export default function VRTourPanel({ propertyId, vrEnabled, videoUrl, hasGaller
             triggerClassName="hidden"
           />
         </div>
+
+        <OpenInAppBanner
+          propertyId={propertyId}
+          show={fetchError || vrFailed || slow || (webglMissing && !!signedUrl)}
+        />
 
         {signedUrl && !vrFailed && (
           <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
