@@ -1527,13 +1527,10 @@ export default function VR360Player({ videoUrl, imageUrl, className = "", autoHi
       // Backup safety net only — real incompatibility is already caught
       // immediately above (WebGL check, HLS-support check, video error
       // event). This just covers a genuinely stuck network (not a
-      // compatibility signal). Was previously 3 minutes, then 10s — both
-      // left users waiting too long before seeing any message. 4s is close
-      // to the practical floor: a truly zero-delay check is impossible for
-      // a network-dependent failure (the browser has to actually attempt
-      // the request first), but any working connection gets at least a
-      // little data within 4s, so this fails fast without flagging normal
-      // loads as broken.
+      // compatibility signal), so it's deliberately long — 3 minutes.
+      // Do not shorten it: tour files are multi-GB MP4s with their index
+      // (moov) at the end, and real tours take 15–40s just to reach
+      // readyState 1. A 4s limit failed every tour on every device.
       setTimeout(function() {
         if (unsupportedShown) return;
         if (v.readyState === 0) {
@@ -1542,7 +1539,7 @@ export default function VR360Player({ videoUrl, imageUrl, className = "", autoHi
             'This VR tour is taking too long to load. Please check your connection and try again.'
           );
         }
-      }, 4000);
+      }, 180000);
       // ─────────────────────────────────────────────────────────────
     })();
   </script>
